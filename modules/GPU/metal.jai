@@ -35,8 +35,6 @@ GPU_Allocation :: struct {
     offset:       u64;
     is_root:      bool;
     host_visible: bool;
-    _padding0:    u16;
-    _padding1:    u32;
 }
 
 Texture :: struct {
@@ -48,8 +46,6 @@ Texture :: struct {
 
     layer_count:             u32;
     type:                    Texture_Type;
-    _padding0:               u8;
-    _padding1:               u16;
 
     handle:                  *void; // MTLTexture
     resource_id:             u64;

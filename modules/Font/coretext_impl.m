@@ -22,8 +22,6 @@ typedef struct Shaped_Glyph {
     float y;
     u16   glyph;
     bool  is_color;
-    u8    _padding;
-    u32   _padding1;
 } Shaped_Glyph;
 
 static CTFontRef base_font; // current face, borrowed from style_fonts

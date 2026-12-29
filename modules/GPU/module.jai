@@ -247,7 +247,6 @@ Texture_Desc :: struct {
     type:           Texture_Type = .TWO_D;
     mutable_format: bool = false; // Allow format-compatible descriptor views, but could lose DCC.
     usage:          Texture_Usage = .SAMPLED;
-    _padding:       u8;
 }
 
 Render_View_Desc :: struct {
@@ -380,8 +379,6 @@ Color_Attachment :: struct {
     clear:       Clear_Color;
     load:        Load_Op = .LOAD;
     store:       Store_Op = .STORE;
-    _padding0:   u16;
-    _padding1:   u32;
 }
 
 Depth_Attachment :: struct {
@@ -389,7 +386,6 @@ Depth_Attachment :: struct {
     clear:       float = 1.0;
     load:        Load_Op = .LOAD;
     store:       Store_Op = .STORE;
-    _padding:    u16;
 }
 
 Stencil_Attachment :: struct {
@@ -397,8 +393,6 @@ Stencil_Attachment :: struct {
     clear:       u8 = 0;
     load:        Load_Op = .LOAD;
     store:       Store_Op = .STORE;
-    _padding0:   u8;
-    _padding1:   u32;
 }
 
 Rendering_Desc :: struct {
@@ -420,7 +414,6 @@ Shader_Stage :: struct {
     code:             [] u8;
     entry_point:      string = "main";
     threadgroup_size: u32x3 = {1, 1, 1};
-    _padding:         u32;
 }
 
 Graphics_PSO_Desc :: struct {

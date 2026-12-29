@@ -34,15 +34,14 @@ wl_fixed_to_double   :: (f: wl_fixed) -> float64 #no_context { return cast(float
 // One marshalled argument; the field used depends on the
 // signature character: i u f s o n a h.
 wl_argument :: struct {
-    i: s32;
-    #overlay (i) u: u32;
-    #overlay (i) f: wl_fixed;
-    #overlay (i) s: *u8;
-    #overlay (i) o: *void;
-    #overlay (i) n: u32;
-    #overlay (i) a: *wl_array;
-    #overlay (i) h: s32;
-    _padding: u32;
+    o: *void;
+    #overlay (o) i: s32;
+    #overlay (o) u: u32;
+    #overlay (o) f: wl_fixed;
+    #overlay (o) s: *u8;
+    #overlay (o) n: u32;
+    #overlay (o) a: *wl_array;
+    #overlay (o) h: s32;
 }
 
 WL_MARSHAL_FLAG_DESTROY :: 1;

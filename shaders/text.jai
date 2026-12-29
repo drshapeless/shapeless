@@ -13,8 +13,6 @@ Glyph_Draw :: struct {
     origin:    s32x2;
     extent:    u32x2;
     is_color:  bool;
-    _padding:  u8;
-    _padding1: u16;
     color:     u32;
 }
 

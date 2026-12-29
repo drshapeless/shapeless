@@ -137,8 +137,6 @@ Shaped_Glyph :: struct {
     y:        float;
     glyph:    u16;
     is_color: bool;
-    _padding: u8;
-    _padding1: u32;
 }
 
 Glyph_Key :: struct {

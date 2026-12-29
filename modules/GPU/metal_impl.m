@@ -483,7 +483,6 @@ typedef struct Texture_Desc {
     Texture_Type  type;
     bool          mutable_format;
     Texture_Usage usage;
-    u8            _padding;
 } Texture_Desc;
 
 static MTLTextureType to_metal_texture_type(Texture_Type type, u32 layer_count) {
@@ -731,8 +730,6 @@ typedef struct Texture {
     u32            depth;
     u32            layer_count;
     Texture_Type   type;
-    u8             _padding0;
-    u16            _padding1;
     id<MTLTexture> handle;
     MTLResourceID  resource_id;
 } Texture;
@@ -746,8 +743,6 @@ typedef struct Color_Attachment {
     Clear_Color clear;
     Load_Op     load;
     Store_Op    store;
-    u16         _padding0;
-    u32         _padding1;
 } Color_Attachment;
 
 typedef struct Depth_Attachment {
@@ -755,7 +750,6 @@ typedef struct Depth_Attachment {
     float    clear;
     Load_Op  load;
     Store_Op store;
-    u16      _padding;
 } Depth_Attachment;
 
 typedef struct Stencil_Attachment {
@@ -763,8 +757,6 @@ typedef struct Stencil_Attachment {
     u8       clear;
     Load_Op  load;
     Store_Op store;
-    u8       _padding0;
-    u32      _padding1;
 } Stencil_Attachment;
 
 typedef struct Rendering_Desc {
@@ -837,7 +829,6 @@ typedef struct Shader_Stage {
     Array_View code;        // [] u8 in Jai. Metallib bytecode.
     Array_View entry_point; // string in Jai. Not NUL-terminated, use .count.
     u32x3      threadgroup_size;
-    u32        _padding;
 } Shader_Stage;
 
 typedef struct Graphics_PSO_Desc {
