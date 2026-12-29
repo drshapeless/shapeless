@@ -1,0 +1,13 @@
+*.build/
+*.so
+*.dylib
+*.spv
+*.a
+*.o
+*.dSYM/
+*.dll
+/shapeless
+.DS_Store
+*.png
+*.jpg
+generate
