@@ -133,8 +133,8 @@ Modifier_Flags :: enum_flags u8 {
     META :: CMD;
 }
 
-// A window is an index into the fixed per-window arrays
-// below (and the backend handle arrays), not a pointer:
+// A window is an index into the fixed array of fat backend
+// window structs below, not a pointer:
 // identity is integer equality, state lookup is array
 // indexing, no counts or registries to keep in sync.
 // INVALID_WINDOW is -1: app-level QUIT (Cmd-Q / terminate)
@@ -280,34 +280,39 @@ events_this_frame: [..] Event;
 // events also carry the position in Event.mouse_position.
 get_mouse_position :: (window: Window) -> Vector2 {
     if window < 0 || window >= MAX_WINDOW_COUNT return .{};
-    return mouse_positions[window];
+    return windows[window].mouse_position;
 }
 
 get_mouse_delta :: (window: Window) -> Vector2 {
     if window < 0 || window >= MAX_WINDOW_COUNT return .{};
-    return mouse_deltas[window];
+    return windows[window].mouse_delta;
 }
 
 window_is_open :: (window: Window) -> bool {
-    return window >= 0 && window < MAX_WINDOW_COUNT && window_in_use[window];
+    if window < 0 || window >= MAX_WINDOW_COUNT return false;
+    #if OS == .MACOS {
+        return windows[window].nswindow != null;
+    } else {
+        return windows[window].surface != null;
+    }
 }
 
 // Logical extent in points, always current: backends update
-// window_sizes on create and on every resize. All app-facing
+// windows[window].size on create and on every resize. All app-facing
 // coordinates are logical points (mouse, extent, layout, font
 // size); pixel extent is extent * get_window_scale(window),
 // computed only where a framebuffer is sized.
 get_window_extent :: (window: Window) -> u32x2 {
     if window < 0 || window >= MAX_WINDOW_COUNT return .{};
-    return window_sizes[window].extent;
+    return windows[window].size.extent;
 }
 
 // Backing scale: framebuffer pixels per logical point.
 // macOS backingScaleFactor (2 on Retina), Wayland wl_output
 // scale. 1 for an invalid window, so extent * scale is safe.
 get_window_scale :: (window: Window) -> float {
-    if window < 0 || window >= MAX_WINDOW_COUNT return 1;
-    return window_sizes[window].scale;
+    if !window_is_open(window) return 1;
+    return windows[window].size.scale;
 }
 
 // Framebuffer pixel extent: logical extent * scale, rounded.
@@ -326,20 +331,20 @@ get_window_pixel_extent :: (window: Window) -> u32x2 {
 // Calling clears the flag.
 window_was_resized :: (window: Window) -> bool {
     if window < 0 || window >= MAX_WINDOW_COUNT return false;
-    resized := window_sizes[window].resized;
-    window_sizes[window].resized = false;
+    resized := windows[window].size.resized;
+    windows[window].size.resized = false;
     return resized;
 }
 
 get_window_position :: (window: Window) -> s32x2 {
     if window < 0 || window >= MAX_WINDOW_COUNT return .{};
-    return window_placements[window].position;
+    return windows[window].placement.position;
 }
 
 window_was_moved :: (window: Window) -> bool {
     if window < 0 || window >= MAX_WINDOW_COUNT return false;
-    moved := window_placements[window].moved;
-    window_placements[window].moved = false;
+    moved := windows[window].placement.moved;
+    windows[window].placement.moved = false;
     return moved;
 }
 
@@ -352,15 +357,20 @@ window_was_moved :: (window: Window) -> bool {
 #import "Math";
 
 #scope_module
+#if OS == .LINUX {
+    #import "Wayland";
+}
 #import "Common";
 #import "Basic";
 
-// Structure of arrays, indexed by Window. #scope_module:
-// visible to module.jai and the #load-ed backend file, not
-// exported to importers -- they go through the getters.
-window_in_use:    [MAX_WINDOW_COUNT] bool;
-mouse_positions:  [MAX_WINDOW_COUNT] Vector2;
-mouse_deltas:     [MAX_WINDOW_COUNT] Vector2;
+// Fat backend window struct, one fixed array indexed by
+// Window. #scope_module: visible to module.jai and the
+// #load-ed backend file, not exported to importers -- they
+// go through the getters. No in_use flag: a null handle
+// (nswindow / surface) is a free slot. The handle is set
+// by create_window right after allocate_window claims the
+// slot; callbacks during creation write through the index
+// regardless.
 Window_Size :: struct {
     extent:  u32x2; // logical points
     scale:   float;
@@ -372,18 +382,48 @@ Window_Placement :: struct {
     moved:    bool;
 }
 
-window_sizes:      [MAX_WINDOW_COUNT] Window_Size;
-window_placements: [MAX_WINDOW_COUNT] Window_Placement;
+Text_Input_Rect :: struct {
+    x, y, width, height: float;
+}
 
-// Backend-internal: claim a free index, state zeroed.
+#if OS == .MACOS {
+    Macos_Window :: struct {
+        nswindow: *void; // *NSWindow, null = free slot
+        size:           Window_Size;
+        placement:      Window_Placement;
+        mouse_position: Vector2;
+        mouse_delta:    Vector2;
+        empty_preedit_owed: bool;
+    }
+    windows: [MAX_WINDOW_COUNT] Macos_Window;
+} else {
+    Wayland_Window :: struct {
+        surface:        *wl_surface; // null = free slot
+        xdg_surf:       *xdg_surface;
+        toplevel:       *xdg_toplevel;
+        logical_extent: s32x2;
+        configured:     bool;
+        size:           Window_Size;
+        placement:      Window_Placement;
+        mouse_position: Vector2;
+        mouse_delta:    Vector2;
+        text_input_enabled: bool;
+        text_input_rect:    Text_Input_Rect;
+        empty_preedit_owed: bool;
+    }
+    windows: [MAX_WINDOW_COUNT] Wayland_Window;
+}
+
+// Backend-internal: claim a free index (null handle),
+// state zeroed. The caller sets the handle immediately.
 allocate_window :: () -> Window {
     for i: 0..MAX_WINDOW_COUNT-1 {
-        if !window_in_use[i] {
-            window_in_use[i]    = true;
-            mouse_positions[i]  = .{};
-            mouse_deltas[i]     = .{};
-            window_sizes[i]      = .{scale = 1};
-            window_placements[i] = .{};
+        if !window_is_open(i) {
+            windows[i] = .{};
+            windows[i].size.scale = 1;
+            #if OS == .LINUX {
+                windows[i].text_input_enabled = true; // on by default
+            }
             return i;
         }
     }
@@ -391,8 +431,10 @@ allocate_window :: () -> Window {
     return INVALID_WINDOW;
 }
 
+// Zeroing the slot nulls the handle, which is what makes
+// it free; also cancels any owed empty preedit.
 free_window :: (window: Window) {
-    window_in_use[window] = false;
+    windows[window] = .{};
 }
 
 // Backend-internal: motion/button/scroll handlers record the
@@ -403,19 +445,19 @@ free_window :: (window: Window) {
 // directly in its context struct, no Jai wrapper.
 set_mouse_position :: (window: Window, x: float, y: float,
                        delta_x: float, delta_y: float) #c_call #no_context {
-    mouse_positions[window] = .{x, y};
-    mouse_deltas[window].x += delta_x;
-    mouse_deltas[window].y += delta_y;
+    windows[window].mouse_position = .{x, y};
+    windows[window].mouse_delta.x += delta_x;
+    windows[window].mouse_delta.y += delta_y;
 }
 
 // Backend-internal: called at the start of every pump.
 reset_mouse_deltas :: () {
-    memset(mouse_deltas.data, 0, size_of(type_of(mouse_deltas)));
+    for * windows it.mouse_delta = .{};
 }
 
 set_window_extent :: (window: Window, width: s32, height: s32) #c_call #no_context {
-    window_sizes[window].extent  = .{xx width, xx height};
-    window_sizes[window].resized = true;
+    windows[window].size.extent  = .{xx width, xx height};
+    windows[window].size.resized = true;
 }
 
 // A scale change is a resize for framebuffer purposes even
@@ -423,15 +465,15 @@ set_window_extent :: (window: Window, width: s32, height: s32) #c_call #no_conte
 // display with a different backing scale), so it sets the
 // same flag window_was_resized reads.
 set_window_scale :: (window: Window, scale: float) #c_call #no_context {
-    if window_sizes[window].scale != scale {
-        window_sizes[window].scale   = scale;
-        window_sizes[window].resized = true;
+    if windows[window].size.scale != scale {
+        windows[window].size.scale   = scale;
+        windows[window].size.resized = true;
     }
 }
 
 set_window_position :: (window: Window, x: s32, y: s32) #c_call #no_context {
-    window_placements[window].position = .{x, y};
-    window_placements[window].moved    = true;
+    windows[window].placement.position = .{x, y};
+    windows[window].placement.moved    = true;
 }
 
 // Backend-internal: start of every pump. Empties the
@@ -449,13 +491,11 @@ clear_events :: () {
 // the next pump, right after clear_events. Destroying the
 // window first cancels the delivery (destroy is the app's
 // own doing, it knows the composition is gone).
-empty_preedit_owed: [MAX_WINDOW_COUNT] bool;
-
 deliver_owed_empty_preedit :: () -> bool {
     delivered := false;
     for window: 0..MAX_WINDOW_COUNT-1 {
-        if empty_preedit_owed[window] {
-            empty_preedit_owed[window] = false;
+        if windows[window].empty_preedit_owed {
+            windows[window].empty_preedit_owed = false;
             queue_text_events(.TEXT_PREEDIT, window, .NONE, "", -1, -1, 0, 0);
             delivered = true;
         }
@@ -524,7 +564,7 @@ queue_text_events :: (kind: Event_Kind, window: Window,
 
 any_window_resized_or_moved :: () -> bool {
     for i: 0..MAX_WINDOW_COUNT-1 {
-        if window_in_use[i] && (window_sizes[i].resized || window_placements[i].moved) return true;
+        if window_is_open(i) && (windows[i].size.resized || windows[i].placement.moved) return true;
     }
     return false;
 }

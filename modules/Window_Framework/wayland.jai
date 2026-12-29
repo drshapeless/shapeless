@@ -2,39 +2,36 @@
 // Pure Jai over the generated Wayland binding plus xkbcommon
 // for keyboard layout.
 
-// Window is an index (module.jai); protocol objects live in
-// backend arrays indexed by it. The index is also the
+// Window is an index (module.jai) into the windows array
+// of Wayland_Window fat structs. The index is also the
 // wl_surface user data and listener data, so callbacks
 // recover it without a registry.
 create_window :: (extent: s32x2, title: string) -> Window {
     if !display init_wayland();
 
-    window := allocate_window();
-    window_logical_extents[window] = extent;
-    window_configured[window] = false;
-    text_input_enabled[window] = true; // on by default, see module.jai
-    text_input_rects[window] = .{};
-    // Logical extent and scale are the shared SoA arrays in
+    window := allocate_window(); // zeroes slot, text input on
+    windows[window].logical_extent = extent;
+    // Logical extent and scale live in the fat struct in
     // module.jai; pixel extent is extent * scale, computed
     // only where a framebuffer is sized.
     set_window_scale(window, xx output_scale);
-    window_sizes[window].extent = .{xx extent.x, xx extent.y};
+    windows[window].size.extent = .{xx extent.x, xx extent.y};
 
-    surfaces[window] = wl_compositor_create_surface(compositor);
-    wl_proxy_set_user_data(xx surfaces[window], cast(*void) window);
-    xdg_surfaces[window] = xdg_wm_base_get_xdg_surface(wm_base, surfaces[window]);
-    xdg_surface_add_listener(xdg_surfaces[window], *surface_listener, cast(*void) window);
+    windows[window].surface = wl_compositor_create_surface(compositor);
+    wl_proxy_set_user_data(xx windows[window].surface, cast(*void) window);
+    windows[window].xdg_surf = xdg_wm_base_get_xdg_surface(wm_base, windows[window].surface);
+    xdg_surface_add_listener(windows[window].xdg_surf, *surface_listener, cast(*void) window);
 
-    toplevels[window] = xdg_surface_get_toplevel(xdg_surfaces[window]);
-    xdg_toplevel_add_listener(toplevels[window], *toplevel_listener, cast(*void) window);
-    xdg_toplevel_set_title(toplevels[window], title.data);
-    xdg_toplevel_set_app_id(toplevels[window], "shapeless".data);
+    windows[window].toplevel = xdg_surface_get_toplevel(windows[window].xdg_surf);
+    xdg_toplevel_add_listener(windows[window].toplevel, *toplevel_listener, cast(*void) window);
+    xdg_toplevel_set_title(windows[window].toplevel, title.data);
+    xdg_toplevel_set_app_id(windows[window].toplevel, "shapeless".data);
 
-    if output_scale != 1 wl_surface_set_buffer_scale(surfaces[window], output_scale);
-    wl_surface_commit(surfaces[window]);
+    if output_scale != 1 wl_surface_set_buffer_scale(windows[window].surface, output_scale);
+    wl_surface_commit(windows[window].surface);
 
     // The window is not mapped until the first configure is acked.
-    while !window_configured[window] {
+    while !windows[window].configured {
         if wl_display_dispatch(display) == -1 break;
     }
 
@@ -53,16 +50,11 @@ destroy_window :: (window: Window) {
         preedit_active = false;
         text_input_window = INVALID_WINDOW;
     }
-    empty_preedit_owed[window] = false;
-    xdg_toplevel_destroy(toplevels[window]);
-    xdg_surface_destroy(xdg_surfaces[window]);
-    wl_surface_destroy(surfaces[window]);
+    xdg_toplevel_destroy(windows[window].toplevel);
+    xdg_surface_destroy(windows[window].xdg_surf);
+    wl_surface_destroy(windows[window].surface);
     wl_display_flush(display);
-    surfaces[window] = null;
-    xdg_surfaces[window] = null;
-    toplevels[window] = null;
-    window_configured[window] = false;
-    free_window(window);
+    free_window(window); // zeroes slot, surface null = free
 }
 
 // Text input (IME), see module.jai. Enabled by default per
@@ -77,14 +69,14 @@ destroy_window :: (window: Window) {
 // it here would be cleared unseen by that pump.
 set_text_input_enabled :: (window: Window, enabled: bool) {
     if window < 0 || window >= MAX_WINDOW_COUNT return;
-    text_input_enabled[window] = enabled;
+    windows[window].text_input_enabled = enabled;
     if window != text_input_window || !text_input return;
     if enabled {
         if !text_input_active enable_text_input(window);
     } else {
         disable_text_input();
         clear_pending_text_input();
-        if preedit_active empty_preedit_owed[window] = true;
+        if preedit_active windows[window].empty_preedit_owed = true;
         preedit_active = false;
     }
 }
@@ -95,7 +87,7 @@ set_text_input_enabled :: (window: Window, enabled: bool) {
 // the candidate window follows the caret.
 set_text_input_rect :: (window: Window, x: float, y: float, width: float, height: float) {
     if window < 0 || window >= MAX_WINDOW_COUNT return;
-    text_input_rects[window] = .{x, y, width, height};
+    windows[window].text_input_rect = .{x, y, width, height};
     if window == text_input_window && text_input && text_input_active {
         send_text_input_rect(window);
         zwp_text_input_v3_commit(text_input);
@@ -232,7 +224,7 @@ get_clipboard_text :: () -> (ok: bool, text: string) {
 get_wayland_display :: () -> *wl_display { return display; }
 get_wayland_surface :: (window: Window) -> *wl_surface {
     if window < 0 || window >= MAX_WINDOW_COUNT return null;
-    return surfaces[window];
+    return windows[window].surface;
 }
 
 update_window_events :: () {
@@ -247,21 +239,6 @@ wait_window_events :: (timeout_ms: s64) {
 }
 
 #scope_file
-
-// Backend handle arrays, indexed by Window.
-surfaces:               [MAX_WINDOW_COUNT] *wl_surface;
-xdg_surfaces:           [MAX_WINDOW_COUNT] *xdg_surface;
-toplevels:              [MAX_WINDOW_COUNT] *xdg_toplevel;
-window_logical_extents: [MAX_WINDOW_COUNT] s32x2;
-window_configured:      [MAX_WINDOW_COUNT] bool;
-
-// Per-window text-input state: enabled by default (set in
-// create_window), caret rect in logical points.
-Text_Input_Rect :: struct {
-    x, y, width, height: float;
-}
-text_input_enabled: [MAX_WINDOW_COUNT] bool;
-text_input_rects:   [MAX_WINDOW_COUNT] Text_Input_Rect;
 
 // Windows the pointer and keyboard are currently in, for
 // attributing events that carry no surface of their own
@@ -507,9 +484,9 @@ output_scale_event :: (data: *void, self: *wl_output, factor: s32) #c_call {
         // at the new pixel extent; buffer scale must follow or
         // the compositor scales the old buffer.
         for window: 0..MAX_WINDOW_COUNT-1 {
-            if surfaces[window] {
+            if windows[window].surface {
                 set_window_scale(window, xx factor);
-                wl_surface_set_buffer_scale(surfaces[window], factor);
+                wl_surface_set_buffer_scale(windows[window].surface, factor);
             }
         }
     }
@@ -525,7 +502,7 @@ xdg_surface_configure :: (data: *void, self: *xdg_surface, serial: u32) #c_call 
     push_context {
         xdg_surface_ack_configure(self, serial);
         window := cast(Window) data;
-        window_configured[window] = true;
+        windows[window].configured = true;
     }
 }
 
@@ -539,9 +516,9 @@ toplevel_listener := xdg_toplevel_listener.{
 xdg_toplevel_configure :: (data: *void, self: *xdg_toplevel, width: s32, height: s32, states: *wl_array) #c_call #no_context {
     window := cast(Window) data;
     // Zero means the compositor has no preference; keep ours.
-    logical := window_logical_extents[window];
+    logical := windows[window].logical_extent;
     if width > 0 && height > 0 && (width != logical.x || height != logical.y) {
-        window_logical_extents[window] = .{width, height};
+        windows[window].logical_extent = .{width, height};
         set_window_extent(window, width, height); // logical
     }
 }
@@ -589,7 +566,7 @@ pointer_enter :: (data: *void, self: *wl_pointer, serial: u32, surface: *wl_surf
         cast(float) wl_fixed_to_double(surface_y), 0, 0);
 }
 pointer_leave :: (data: *void, self: *wl_pointer, serial: u32, surface: *wl_surface) #c_call #no_context {
-    if pointer_window >= 0 && surfaces[pointer_window] == surface {
+    if pointer_window >= 0 && windows[pointer_window].surface == surface {
         pointer_window = INVALID_WINDOW;
     }
 }
@@ -613,7 +590,7 @@ pointer_motion :: (data: *void, self: *wl_pointer, time: u32, surface_x: wl_fixe
     if pointer_window < 0 return;
     position: Vector2 = .{cast(float) wl_fixed_to_double(surface_x),
                           cast(float) wl_fixed_to_double(surface_y)};
-    old := mouse_positions[pointer_window];
+    old := windows[pointer_window].mouse_position;
     set_mouse_position(pointer_window, position.x, position.y,
                        position.x - old.x, position.y - old.y);
 }
@@ -731,7 +708,7 @@ keyboard_leave :: (data: *void, self: *wl_keyboard, serial: u32, surface: *wl_su
         event.kind = .WINDOW;
         event.window_event_type = .LOST_FOCUS;
         event.window = cast(Window) wl_proxy_get_user_data(xx surface);
-        if keyboard_window >= 0 && surfaces[keyboard_window] == surface {
+        if keyboard_window >= 0 && windows[keyboard_window].surface == surface {
             keyboard_window = INVALID_WINDOW;
         }
         array_add(*events_this_frame, event);
@@ -908,7 +885,7 @@ maybe_create_text_input :: () {
 }
 
 send_text_input_rect :: (window: Window) {
-    rect := text_input_rects[window];
+    rect := windows[window].text_input_rect;
     zwp_text_input_v3_set_cursor_rectangle(text_input,
         cast(s32) rect.x, cast(s32) rect.y,
         cast(s32) rect.width, cast(s32) rect.height);
@@ -985,7 +962,7 @@ text_input_enter :: (data: *void, self: *zwp_text_input_v3, surface: *wl_surface
     // allocator; the generated wrappers are native Jai procs.
     push_context {
         window := cast(Window) wl_proxy_get_user_data(xx surface);
-        if window < 0 || window >= MAX_WINDOW_COUNT || surfaces[window] != surface {
+        if window < 0 || window >= MAX_WINDOW_COUNT || windows[window].surface != surface {
             // Enter for a surface that is not ours: no window
             // is entered now, so disable whatever was active
             // and end its composition.
@@ -1008,7 +985,7 @@ text_input_enter :: (data: *void, self: *zwp_text_input_v3, surface: *wl_surface
         }
         clear_pending_text_input();
         text_input_window = window;
-        if text_input_enabled[window] && !text_input_active {
+        if windows[window].text_input_enabled && !text_input_active {
             enable_text_input(window);
         }
     }
@@ -1052,7 +1029,7 @@ text_input_done :: (data: *void, self: *zwp_text_input_v3, serial: u32) #c_call 
     // allocator when events_this_frame grows.
     push_context {
         window := text_input_window;
-        if window == INVALID_WINDOW || !text_input_enabled[window] {
+        if window == INVALID_WINDOW || !windows[window].text_input_enabled {
             // Left or disabled before done: drop the pending
             // state, the app asked for no TEXT events.
             clear_pending_text_input();
@@ -1105,7 +1082,7 @@ text_input_done :: (data: *void, self: *zwp_text_input_v3, serial: u32) #c_call 
 queue_fallback_text :: (keycode: u32) {
     if !xkb_state || keyboard_window == INVALID_WINDOW return;
     if text_input_window == keyboard_window return;
-    if !text_input_enabled[keyboard_window] return;
+    if !windows[keyboard_window].text_input_enabled return;
     if modifier_flags & (.CONTROL | .CMD | .ALT) != 0 return;
 
     buffer: [32] u8;

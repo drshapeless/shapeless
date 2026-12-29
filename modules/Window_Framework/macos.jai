@@ -1,5 +1,5 @@
-// Window is an index (module.jai); the NSWindow pointers
-// live in this backend array, indexed by it.
+// Window is an index (module.jai) into the windows array
+// of Macos_Window fat structs.
 create_window :: (extent: s32x2, title: string) -> Window {
     if !is_initialized {
         macos_window_framework_context.func_add_event = add_event;
@@ -12,24 +12,22 @@ create_window :: (extent: s32x2, title: string) -> Window {
     }
 
     window := allocate_window();
-    nswindows[window] = create_nswindow(extent.x, extent.y, title, window);
+    windows[window].nswindow = create_nswindow(extent.x, extent.y, title, window);
     // ObjC create_window records logical extent and scale
     // through the context setters before returning.
     return window;
 }
 
 destroy_window :: (window: Window) {
-    empty_preedit_owed[window] = false;
-    destroy_nswindow(nswindows[window]);
-    nswindows[window] = null;
-    free_window(window);
+    destroy_nswindow(windows[window].nswindow);
+    free_window(window); // zeroes slot, handle null = free
 }
 
 // For the Metal swapchain, which needs the CAMetalLayer
 // behind the NSWindow.
 get_nswindow :: (window: Window) -> *void {
     if window < 0 || window >= MAX_WINDOW_COUNT return null;
-    return nswindows[window];
+    return windows[window].nswindow;
 }
 
 get_metal_device :: () -> *void {
@@ -67,17 +65,17 @@ wait_window_events :: (timeout_ms: s64) {
 // at the start of the next pump (module.jai).
 set_text_input_enabled :: (window: Window, enabled: bool) {
     if window < 0 || window >= MAX_WINDOW_COUNT return;
-    if nswindows[window] == null return;
-    composition_discarded := set_text_input_enabled_foreign(nswindows[window], enabled);
-    if composition_discarded empty_preedit_owed[window] = true;
+    if windows[window].nswindow == null return;
+    composition_discarded := set_text_input_enabled_foreign(windows[window].nswindow, enabled);
+    if composition_discarded windows[window].empty_preedit_owed = true;
 }
 
 // Caret rect in logical points, top-left origin, so the
 // IME candidate window opens at the caret.
 set_text_input_rect :: (window: Window, x: float, y: float, width: float, height: float) {
     if window < 0 || window >= MAX_WINDOW_COUNT return;
-    if nswindows[window] == null return;
-    set_text_input_rect_foreign(nswindows[window], x, y, width, height);
+    if windows[window].nswindow == null return;
+    set_text_input_rect_foreign(windows[window].nswindow, x, y, width, height);
 }
 
 // Clipboard, see module.jai. NSPasteboard general
@@ -103,7 +101,6 @@ get_clipboard_text :: () -> (ok: bool, text: string) {
 }
 
 #scope_file
-nswindows: [MAX_WINDOW_COUNT] *void; // *NSWindow
 is_initialized: bool = false;
 
 add_event :: (event: Event) #c_call {
@@ -116,7 +113,7 @@ add_event :: (event: Event) #c_call {
 
 // The setters in module.jai are #c_call #no_context with
 // scalar arguments, so ObjC holds them directly; no
-// wrappers, no push_context (fixed arrays, no allocation).
+// wrappers, no push_context (fixed array, no allocation).
 // add_event above keeps push_context: array_add allocates
 // through the context allocator when growing.
 Macos_Context :: struct {
