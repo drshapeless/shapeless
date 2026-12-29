@@ -24,7 +24,9 @@ create_window :: (extent: s32x2, title: string) -> Window {
 
     windows[window].toplevel = xdg_surface_get_toplevel(windows[window].xdg_surf);
     xdg_toplevel_add_listener(windows[window].toplevel, *toplevel_listener, cast(*void) window);
-    xdg_toplevel_set_title(windows[window].toplevel, title.data);
+    // temp_c_string: title is a Jai string, not necessarily
+    // NUL-terminated; set_title takes a C string.
+    xdg_toplevel_set_title(windows[window].toplevel, temp_c_string(title));
     xdg_toplevel_set_app_id(windows[window].toplevel, "shapeless".data);
 
     if output_scale != 1 wl_surface_set_buffer_scale(windows[window].surface, output_scale);
@@ -36,6 +38,16 @@ create_window :: (extent: s32x2, title: string) -> Window {
     }
 
     return window;
+}
+
+// Window title, see module.jai. Flushed immediately so
+// the compositor shows it without waiting for the next
+// frame commit.
+set_window_title :: (window: Window, title: string) {
+    if window < 0 || window >= MAX_WINDOW_COUNT return;
+    if !windows[window].toplevel return;
+    xdg_toplevel_set_title(windows[window].toplevel, temp_c_string(title));
+    wl_display_flush(display);
 }
 
 destroy_window :: (window: Window) {
@@ -752,7 +764,12 @@ keyboard_enter :: (data: *void, self: *wl_keyboard, serial: u32, surface: *wl_su
     // allocator when events_this_frame grows.
     push_context {
         last_serial = serial;
-        keyboard_window = cast(Window) wl_proxy_get_user_data(xx surface);
+        entered := cast(Window) wl_proxy_get_user_data(xx surface);
+        if keyboard_window >= 0 && keyboard_window != entered {
+            windows[keyboard_window].has_focus = false;
+        }
+        keyboard_window = entered;
+        windows[keyboard_window].has_focus = true;
         event: Event;
         event.kind = .WINDOW;
         event.window_event_type = .GAINED_FOCUS;
@@ -770,6 +787,9 @@ keyboard_leave :: (data: *void, self: *wl_keyboard, serial: u32, surface: *wl_su
         event.kind = .WINDOW;
         event.window_event_type = .LOST_FOCUS;
         event.window = cast(Window) wl_proxy_get_user_data(xx surface);
+        if event.window >= 0 && event.window < MAX_WINDOW_COUNT {
+            windows[event.window].has_focus = false;
+        }
         if keyboard_window >= 0 && windows[keyboard_window].surface == surface {
             keyboard_window = INVALID_WINDOW;
         }

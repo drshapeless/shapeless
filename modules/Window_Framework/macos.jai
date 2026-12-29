@@ -18,6 +18,13 @@ create_window :: (extent: s32x2, title: string) -> Window {
     return window;
 }
 
+// Window title, see module.jai.
+set_window_title :: (window: Window, title: string) {
+    if window < 0 || window >= MAX_WINDOW_COUNT return;
+    if windows[window].nswindow == null return;
+    set_window_title_foreign(windows[window].nswindow, title);
+}
+
 destroy_window :: (window: Window) {
     destroy_nswindow(windows[window].nswindow);
     free_window(window); // zeroes slot, handle null = free
@@ -114,6 +121,16 @@ get_clipboard_text :: () -> (ok: bool, text: string) {
 is_initialized: bool = false;
 
 add_event :: (event: Event) #c_call {
+    // Focus state for window_has_focus, updated here so it
+    // is already current when the app reads the event.
+    if event.kind == .WINDOW && event.window >= 0 &&
+       event.window < MAX_WINDOW_COUNT {
+        if event.window_event_type == .GAINED_FOCUS {
+            windows[event.window].has_focus = true;
+        } else if event.window_event_type == .LOST_FOCUS {
+            windows[event.window].has_focus = false;
+        }
+    }
     push_context {
         // Event text is inline in the fixed buffer, already
         // chunked by ObjC; nothing to copy or free.
@@ -146,6 +163,7 @@ wait_events :: (timeout_ms: s64) -> void #c_call #foreign macos_impl;
 set_text_input_enabled_foreign :: (nswindow: *void, enabled: bool) -> bool #c_call #foreign macos_impl "set_text_input_enabled";
 set_text_input_rect_foreign :: (nswindow: *void, x: float, y: float, width: float, height: float) -> void #c_call #foreign macos_impl "set_text_input_rect";
 set_cursor_shape_foreign :: (nswindow: *void, shape: u32) -> void #c_call #foreign macos_impl "set_cursor_shape";
+set_window_title_foreign :: (nswindow: *void, title: string) -> void #c_call #foreign macos_impl "set_window_title";
 set_clipboard_text_foreign :: (text: string) -> void #c_call #foreign macos_impl "set_clipboard_text";
 get_clipboard_text_foreign :: () -> string #c_call #foreign macos_impl "get_clipboard_text";
 

@@ -327,6 +327,22 @@ window_is_open :: (window: Window) -> bool {
     }
 }
 
+// Keyboard focus, tracked from the GAINED_FOCUS /
+// LOST_FOCUS window events (macOS key window, Wayland
+// keyboard enter/leave), so it is current between pumps
+// without the app tracking the events itself. False for
+// an invalid or closed window.
+window_has_focus :: (window: Window) -> bool {
+    if !window_is_open(window) return false;
+    return windows[window].has_focus;
+}
+
+// set_window_title(window, title: string) is defined per
+// backend like create_window: replace the title create_window
+// set, e.g. with the current buffer's file name. The title
+// is copied by the backend; the caller's string need not
+// outlive the call and need not be NUL-terminated.
+
 // Logical extent in points, always current: backends update
 // windows[window].size on create and on every resize. All app-facing
 // coordinates are logical points (mouse, extent, layout, font
@@ -424,6 +440,7 @@ Text_Input_Rect :: struct {
         mouse_position: Vector2;
         mouse_delta:    Vector2;
         cursor_shape:   Cursor_Shape;
+        has_focus:      bool;
         empty_preedit_owed: bool;
     }
     windows: [MAX_WINDOW_COUNT] Macos_Window;
@@ -441,6 +458,7 @@ Text_Input_Rect :: struct {
         text_input_enabled: bool;
         text_input_rect:    Text_Input_Rect;
         cursor_shape:       Cursor_Shape;
+        has_focus:          bool;
         empty_preedit_owed: bool;
     }
     windows: [MAX_WINDOW_COUNT] Wayland_Window;

@@ -1100,3 +1100,18 @@ void set_cursor_shape(NSWindow *window, Cursor_Shape shape) {
     view.cursor_shape = shape;
     [window invalidateCursorRectsForView:view];
 }
+
+// Window title, see module.jai. Appended at the bottom
+// like the other externs. Invalid UTF-8 leaves the
+// current title untouched, matching set_clipboard_text.
+void set_window_title(NSWindow *window, string title) {
+    if (!window) return;
+    @autoreleasepool {
+        NSString *nstitle = [[NSString alloc]
+            initWithBytes:title.data length:(NSUInteger)title.count
+                 encoding:NSUTF8StringEncoding];
+        if (!nstitle) return;
+        [window setTitle:nstitle];
+        [nstitle release];
+    }
+}
