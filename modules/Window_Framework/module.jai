@@ -174,6 +174,11 @@ Event :: struct {
 
     key_code:          Key_Code;
     key_pressed:       bool;
+    // KEYBOARD press only: true when this press is a key
+    // repeat of a held key (macOS isARepeat; Wayland
+    // repeats are synthesized by the backend), false for
+    // the first press, releases, and every other kind.
+    is_repeat:         bool;
     modifier_flags:    Modifier_Flags;
     // TEXT_PREEDIT split into several events (text longer
     // than the buffer): true on every chunk after the

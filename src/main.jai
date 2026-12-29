@@ -64,6 +64,11 @@ main :: () {
                       it.text_continuation);
             }
 
+            // Key repeat test: hold a key, repeats print.
+            if it.kind == .KEYBOARD && it.is_repeat {
+                print("REPEAT %\n", it.key_code);
+            }
+
             // Cursor shape test: F1 cycles every shape.
             if it.kind == .KEYBOARD && it.key_pressed && it.key_code == .F1 {
                 shapes := Cursor_Shape.[.DEFAULT, .TEXT, .POINTER,

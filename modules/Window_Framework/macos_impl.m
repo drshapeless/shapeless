@@ -131,6 +131,7 @@ typedef struct Event {
 
     Key_Code           key_code;
     bool               key_pressed;
+    bool               is_repeat;
     Modifier_Flags     modifier_flags;
     bool               text_continuation;
 
@@ -630,6 +631,7 @@ static NSCursor *ns_cursor_for_shape(Cursor_Shape shape) {
     e.kind = EVENT_KIND_KEYBOARD;
     e.key_code = to_key_code(event.keyCode);
     e.key_pressed = true;
+    e.is_repeat = event.isARepeat;
     e.modifier_flags = to_modifier_flags(event.modifierFlags);
     e.window = self.window_index;
     macos_window_framework_context.add_event(e);

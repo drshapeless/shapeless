@@ -353,6 +353,7 @@ emit_due_key_repeat :: () {
     event.kind = .KEYBOARD;
     event.key_code = keycode_to_key_code(repeat_held_keycode);
     event.key_pressed = true;
+    event.is_repeat = true;
     event.modifier_flags = modifier_flags;
     event.window = keyboard_window;
     array_add(*events_this_frame, event);
@@ -797,6 +798,7 @@ keyboard_key :: (data: *void, self: *wl_keyboard, serial: u32, time: u32, key: u
         event.kind = .KEYBOARD;
         event.key_code = keycode_to_key_code(keycode);
         event.key_pressed = pressed;
+        event.is_repeat = false; // repeats are synthesized above
         event.modifier_flags = modifier_flags;
         event.window = keyboard_window;
         array_add(*events_this_frame, event);
