@@ -123,6 +123,31 @@ Key_Code :: enum u32 {
     MOUSE_BUTTON_5;  // button 4
 }
 
+// Pointer shape over a window, set_cursor_shape(window, shape).
+// Stored per window; backends apply it while the pointer is
+// over that window (macOS cursor rects, Wayland on pointer
+// enter and on set while entered). HIDDEN hides the pointer.
+// RESIZE_DIAGONAL_1 is nwse, _2 is nesw. WAIT has no macOS
+// cursor (the spinning wait cursor is system-only) and falls
+// back to DEFAULT there; diagonal resize uses a private
+// NSCursor selector guarded by respondsToSelector, DEFAULT
+// if absent. Wayland needs wp_cursor_shape_manager_v1
+// (sway/wlroots supports it); without it set is a no-op.
+Cursor_Shape :: enum u32 {
+    DEFAULT;
+    TEXT;
+    POINTER;
+    RESIZE_HORIZONTAL;
+    RESIZE_VERTICAL;
+    RESIZE_DIAGONAL_1; // nwse
+    RESIZE_DIAGONAL_2; // nesw
+    MOVE;
+    NOT_ALLOWED;
+    WAIT;
+    CROSSHAIR;
+    HIDDEN;
+}
+
 Modifier_Flags :: enum_flags u8 {
     NONE    :: 0;
     SHIFT   :: 1 << 0;
@@ -393,6 +418,7 @@ Text_Input_Rect :: struct {
         placement:      Window_Placement;
         mouse_position: Vector2;
         mouse_delta:    Vector2;
+        cursor_shape:   Cursor_Shape;
         empty_preedit_owed: bool;
     }
     windows: [MAX_WINDOW_COUNT] Macos_Window;
@@ -409,6 +435,7 @@ Text_Input_Rect :: struct {
         mouse_delta:    Vector2;
         text_input_enabled: bool;
         text_input_rect:    Text_Input_Rect;
+        cursor_shape:       Cursor_Shape;
         empty_preedit_owed: bool;
     }
     windows: [MAX_WINDOW_COUNT] Wayland_Window;

@@ -92,6 +92,22 @@ typedef NS_ENUM(u8, Modifier_Flags) {
     MOD_META    = MOD_CMD,
 };
 
+// Values must match Cursor_Shape in module.jai.
+typedef NS_ENUM(u32, Cursor_Shape) {
+    CURSOR_DEFAULT = 0,
+    CURSOR_TEXT,
+    CURSOR_POINTER,
+    CURSOR_RESIZE_HORIZONTAL,
+    CURSOR_RESIZE_VERTICAL,
+    CURSOR_RESIZE_DIAGONAL_1, // nwse
+    CURSOR_RESIZE_DIAGONAL_2, // nesw
+    CURSOR_MOVE,
+    CURSOR_NOT_ALLOWED,
+    CURSOR_WAIT,
+    CURSOR_CROSSHAIR,
+    CURSOR_HIDDEN,
+};
+
 typedef NS_ENUM(u8, Window_Event_Type) {
     WINDOW_EVENT_UNINITIALIZED = 0,
     WINDOW_EVENT_GAINED_FOCUS,
@@ -477,6 +493,54 @@ static NSString *plain_string(id value) {
 
 @end
 
+// NSCursor for a Cursor_Shape. Diagonal resize has no public
+// NSCursor; the private selectors below are what AppKit
+// itself uses for window corner resize, guarded so a macOS
+// without them falls back to the arrow. WAIT likewise has
+// no public cursor (spinning wait is system-only): arrow.
+// HIDDEN is a transparent 1x1 cursor, not [NSCursor hide]:
+// hide/unhide is a global counter, easy to unbalance across
+// windows; a cursor rect restores itself on exit.
+static NSCursor *ns_cursor_for_shape(Cursor_Shape shape) {
+    switch (shape) {
+        case CURSOR_TEXT:              return [NSCursor IBeamCursor];
+        case CURSOR_POINTER:           return [NSCursor pointingHandCursor];
+        case CURSOR_RESIZE_HORIZONTAL: return [NSCursor resizeLeftRightCursor];
+        case CURSOR_RESIZE_VERTICAL:   return [NSCursor resizeUpDownCursor];
+        case CURSOR_RESIZE_DIAGONAL_1: {
+            SEL sel = NSSelectorFromString(
+                @"_windowResizeNorthWestSouthEastCursor");
+            if ([NSCursor respondsToSelector:sel])
+                return [NSCursor performSelector:sel];
+            return [NSCursor arrowCursor];
+        }
+        case CURSOR_RESIZE_DIAGONAL_2: {
+            SEL sel = NSSelectorFromString(
+                @"_windowResizeNorthEastSouthWestCursor");
+            if ([NSCursor respondsToSelector:sel])
+                return [NSCursor performSelector:sel];
+            return [NSCursor arrowCursor];
+        }
+        case CURSOR_MOVE:        return [NSCursor openHandCursor];
+        case CURSOR_NOT_ALLOWED: return [NSCursor operationNotAllowedCursor];
+        case CURSOR_CROSSHAIR:   return [NSCursor crosshairCursor];
+        case CURSOR_HIDDEN: {
+            static NSCursor *hidden_cursor;
+            if (!hidden_cursor) {
+                NSImage *image = [[NSImage alloc]
+                    initWithSize:NSMakeSize(1, 1)];
+                hidden_cursor = [[NSCursor alloc]
+                    initWithImage:image hotSpot:NSZeroPoint];
+                [image release];
+            }
+            return hidden_cursor;
+        }
+        case CURSOR_WAIT:
+        case CURSOR_DEFAULT:
+        default:                 return [NSCursor arrowCursor];
+    }
+}
+
 @interface Content_View: NSView <NSTextInputClient>;
 // Not `window`: NSView already has a readonly `window` property,
 // so a same-named property gets no synthesized setter and
@@ -485,6 +549,9 @@ static NSString *plain_string(id value) {
 // IME routing on/off, default YES (set in create_window).
 // Off: keyDown queues KEYBOARD only, no interpretKeyEvents:.
 @property (nonatomic, assign) BOOL text_input_enabled;
+// Pointer shape over this view (set_cursor_shape);
+// resetCursorRects turns it into a cursor rect.
+@property (nonatomic, assign) Cursor_Shape cursor_shape;
 // Caret rect in logical points, top-left origin, view-relative
 // (set_text_input_rect). firstRectForCharacterRange: flips it
 // to AppKit's bottom-left view/window/screen coordinates.
@@ -505,6 +572,15 @@ static NSString *plain_string(id value) {
 @implementation Content_View
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)canBecomeKeyView      { return YES; }
+
+// Cursor rects: AppKit applies the cursor while the pointer
+// is over the view and restores the arrow outside it, no
+// tracking area or mouseMoved handling needed.
+// set_cursor_shape invalidates the rects to re-ask.
+- (void)resetCursorRects {
+    [self addCursorRect:self.bounds
+                 cursor:ns_cursor_for_shape(self.cursor_shape)];
+}
 
 - (void)dealloc {
     [_marked_text release];
@@ -1010,4 +1086,15 @@ string get_clipboard_text(void) {
         result.data = clipboard_buffer;
     }
     return result;
+}
+
+// Cursor shape, see module.jai. Stores the shape on the
+// Content_View and invalidates its cursor rects so AppKit
+// re-asks resetCursorRects; takes effect immediately if
+// the pointer is already over the view.
+void set_cursor_shape(NSWindow *window, Cursor_Shape shape) {
+    if (![window.contentView isKindOfClass:[Content_View class]]) return;
+    Content_View *view = (Content_View *)window.contentView;
+    view.cursor_shape = shape;
+    [window invalidateCursorRectsForView:view];
 }

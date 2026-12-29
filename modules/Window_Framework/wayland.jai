@@ -94,6 +94,52 @@ set_text_input_rect :: (window: Window, x: float, y: float, width: float, height
     }
 }
 
+// Cursor shape, see module.jai. wp_cursor_shape_manager_v1
+// lets the compositor pick the themed cursor; sway/wlroots
+// supports it. No manager: no-op, compositor default stays.
+// Shape is stored per window and applied on pointer enter
+// (set_shape needs the enter serial) and immediately when
+// set on the entered window. HIDDEN is wl_pointer_set_cursor
+// with a null surface, same enter serial.
+set_cursor_shape :: (window: Window, shape: Cursor_Shape) {
+    if window < 0 || window >= MAX_WINDOW_COUNT return;
+    windows[window].cursor_shape = shape;
+    if window == pointer_window apply_cursor_shape(window);
+}
+
+apply_cursor_shape :: (window: Window) {
+    shape := windows[window].cursor_shape;
+    if shape == .HIDDEN {
+        if pointer wl_pointer_set_cursor(pointer, pointer_enter_serial, null, 0, 0);
+        return;
+    }
+    if !cursor_shape_device return;
+    wp_cursor_shape_device_v1_set_shape(cursor_shape_device,
+        pointer_enter_serial, xx to_wp_cursor_shape(shape));
+}
+
+to_wp_cursor_shape :: (shape: Cursor_Shape) -> Wp_Cursor_Shape_Device_V1_Shape {
+    if shape == {
+    case .TEXT;              return .TEXT;
+    case .POINTER;           return .POINTER;
+    case .RESIZE_HORIZONTAL; return .EW_RESIZE;
+    case .RESIZE_VERTICAL;   return .NS_RESIZE;
+    case .RESIZE_DIAGONAL_1; return .NWSE_RESIZE;
+    case .RESIZE_DIAGONAL_2; return .NESW_RESIZE;
+    case .MOVE;              return .MOVE;
+    case .NOT_ALLOWED;       return .NOT_ALLOWED;
+    case .WAIT;              return .WAIT;
+    case .CROSSHAIR;         return .CROSSHAIR;
+    }
+    return .DEFAULT;
+}
+
+maybe_create_cursor_shape_device :: () {
+    if cursor_shape_manager && pointer && !cursor_shape_device {
+        cursor_shape_device = wp_cursor_shape_manager_v1_get_pointer(cursor_shape_manager, pointer);
+    }
+}
+
 // Clipboard, see module.jai. We own the selection through
 // a wl_data_source serving clipboard_text; other apps'
 // selection arrives as a wl_data_offer tracked from the
@@ -330,6 +376,11 @@ text_input_manager: *zwp_text_input_manager_v3; // null when not offered
 text_input:         *zwp_text_input_v3;
 data_device_manager: *wl_data_device_manager; // null when not offered
 data_device:         *wl_data_device;
+cursor_shape_manager: *wp_cursor_shape_manager_v1; // null when not offered
+cursor_shape_device:  *wp_cursor_shape_device_v1;
+// Serial of the last pointer enter: set_shape and
+// wl_pointer_set_cursor reject any other serial.
+pointer_enter_serial: u32;
 output_scale: s32 = 1;
 
 // Serial of the last input event (pointer/keyboard enter,
@@ -405,6 +456,9 @@ registry_global :: (data: *void, self: *wl_registry, name: u32, iface: *u8, vers
         case "zwp_text_input_manager_v3";
             text_input_manager = xx wl_registry_bind(self, name, *zwp_text_input_manager_v3_interface, min(version, 1));
             maybe_create_text_input(); // seat may already be bound
+        case "wp_cursor_shape_manager_v1";
+            cursor_shape_manager = xx wl_registry_bind(self, name, *wp_cursor_shape_manager_v1_interface, min(version, 1));
+            maybe_create_cursor_shape_device(); // pointer may already exist
         case "wl_data_device_manager";
             data_device_manager = xx wl_registry_bind(self, name, *wl_data_device_manager_interface, min(version, 3));
             maybe_create_data_device(); // seat may already be bound
@@ -441,6 +495,7 @@ seat_capabilities :: (data: *void, self: *wl_seat, capabilities: u32) #c_call {
         if (caps & .POINTER) && !pointer {
             pointer = wl_seat_get_pointer(self);
             wl_pointer_add_listener(pointer, *pointer_listener, null);
+            maybe_create_cursor_shape_device(); // manager may already be bound
         }
         if (caps & .KEYBOARD) && !keyboard {
             keyboard = wl_seat_get_keyboard(self);
@@ -558,12 +613,18 @@ pointer_listener := wl_pointer_listener.{
     axis_relative_direction = pointer_axis_relative_direction,
 };
 
-pointer_enter :: (data: *void, self: *wl_pointer, serial: u32, surface: *wl_surface, surface_x: wl_fixed, surface_y: wl_fixed) #c_call #no_context {
+pointer_enter :: (data: *void, self: *wl_pointer, serial: u32, surface: *wl_surface, surface_x: wl_fixed, surface_y: wl_fixed) #c_call {
+    // push_context: apply_cursor_shape calls generated
+    // native Jai wrappers.
+    push_context {
     last_serial = serial;
+    pointer_enter_serial = serial;
     pointer_window = cast(Window) wl_proxy_get_user_data(xx surface);
+    apply_cursor_shape(pointer_window);
     set_mouse_position(pointer_window,
         cast(float) wl_fixed_to_double(surface_x),
         cast(float) wl_fixed_to_double(surface_y), 0, 0);
+    }
 }
 pointer_leave :: (data: *void, self: *wl_pointer, serial: u32, surface: *wl_surface) #c_call #no_context {
     if pointer_window >= 0 && windows[pointer_window].surface == surface {

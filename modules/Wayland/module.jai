@@ -52,6 +52,7 @@ wl_display_connect :: (name: *u8) -> *wl_display {
         init_wayland_interfaces();
         init_xdg_shell_interfaces();
         init_text_input_unstable_v3_interfaces();
+        init_cursor_shape_v1_interfaces();
         interfaces_initialized = true;
     }
     return wl_display_connect_foreign(name);
@@ -81,3 +82,11 @@ wayland_client :: #library,system "libwayland-client";
 #load "wayland.jai";
 #load "xdg_shell.jai";
 #load "text_input.jai";
+#load "cursor_shape.jai";
+
+// cursor-shape-v1 references zwp_tablet_tool_v2 in
+// get_tablet_tool_v2, which we never call; the generated
+// types array still names its interface, so declare the
+// opaque type and an empty interface descriptor for it.
+zwp_tablet_tool_v2 :: struct {};
+zwp_tablet_tool_v2_interface: wl_interface;

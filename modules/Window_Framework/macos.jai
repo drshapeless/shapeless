@@ -78,6 +78,16 @@ set_text_input_rect :: (window: Window, x: float, y: float, width: float, height
     set_text_input_rect_foreign(windows[window].nswindow, x, y, width, height);
 }
 
+// Cursor shape, see module.jai. Stored per window and in
+// the Content_View; AppKit cursor rects apply it while the
+// pointer is over the view.
+set_cursor_shape :: (window: Window, shape: Cursor_Shape) {
+    if window < 0 || window >= MAX_WINDOW_COUNT return;
+    windows[window].cursor_shape = shape;
+    if windows[window].nswindow == null return;
+    set_cursor_shape_foreign(windows[window].nswindow, xx shape);
+}
+
 // Clipboard, see module.jai. NSPasteboard general
 // pasteboard; no window or serial needed.
 set_clipboard_text :: (text: string) {
@@ -135,6 +145,7 @@ pump_events :: () -> void #c_call #foreign macos_impl;
 wait_events :: (timeout_ms: s64) -> void #c_call #foreign macos_impl;
 set_text_input_enabled_foreign :: (nswindow: *void, enabled: bool) -> bool #c_call #foreign macos_impl "set_text_input_enabled";
 set_text_input_rect_foreign :: (nswindow: *void, x: float, y: float, width: float, height: float) -> void #c_call #foreign macos_impl "set_text_input_rect";
+set_cursor_shape_foreign :: (nswindow: *void, shape: u32) -> void #c_call #foreign macos_impl "set_cursor_shape";
 set_clipboard_text_foreign :: (text: string) -> void #c_call #foreign macos_impl "set_clipboard_text";
 get_clipboard_text_foreign :: () -> string #c_call #foreign macos_impl "get_clipboard_text";
 

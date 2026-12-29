@@ -8,6 +8,7 @@ AT_COMPILE_TIME :: true;
 WAYLAND_XML    :: "/usr/share/wayland/wayland.xml";
 XDG_SHELL_XML  :: "/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml";
 TEXT_INPUT_XML :: "/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml";
+CURSOR_SHAPE_XML :: "/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml";
 
 Protocol_Arg :: struct {
     name:      string;
@@ -396,12 +397,14 @@ emit_request :: (sb: *String_Builder, iface: *Protocol_Interface, request: *Prot
         generate(WAYLAND_XML, "wayland.jai");
         generate(XDG_SHELL_XML, "xdg_shell.jai");
         generate(TEXT_INPUT_XML, "text_input.jai");
+        generate(CURSOR_SHAPE_XML, "cursor_shape.jai");
     }
 } else {
     main :: () {
         generate(WAYLAND_XML, "wayland.jai");
         generate(XDG_SHELL_XML, "xdg_shell.jai");
         generate(TEXT_INPUT_XML, "text_input.jai");
+        generate(CURSOR_SHAPE_XML, "cursor_shape.jai");
     }
 }
 

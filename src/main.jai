@@ -13,6 +13,7 @@ main :: () {
     defer deinit_renderer_shared();
 
     window := create_window({800, 600}, "shapeless");
+    cursor_shape_index := 0; // F1 cycles, see event loop
     defer destroy_window(window);
     // IME candidate window at the sample text origin.
     set_text_input_rect(window, 0, 0, 0, 18);
@@ -61,6 +62,17 @@ main :: () {
                 print("PREEDIT \"%\" cursor %..% cont %\n", event_text(*it),
                       it.preedit_cursor_begin, it.preedit_cursor_end,
                       it.text_continuation);
+            }
+
+            // Cursor shape test: F1 cycles every shape.
+            if it.kind == .KEYBOARD && it.key_pressed && it.key_code == .F1 {
+                shapes := Cursor_Shape.[.DEFAULT, .TEXT, .POINTER,
+                    .RESIZE_HORIZONTAL, .RESIZE_VERTICAL,
+                    .RESIZE_DIAGONAL_1, .RESIZE_DIAGONAL_2,
+                    .MOVE, .NOT_ALLOWED, .WAIT, .CROSSHAIR, .HIDDEN];
+                cursor_shape_index = (cursor_shape_index + 1) % shapes.count;
+                set_cursor_shape(window, shapes[cursor_shape_index]);
+                print("CURSOR %\n", shapes[cursor_shape_index]);
             }
 
             // Clipboard test: Cmd/Ctrl-C sets, Cmd/Ctrl-V
